@@ -8,6 +8,8 @@ from app.utils.limiter import limiter
 
 router = APIRouter()
 
+MAX_PDF_SIZE = 10 * 1024 * 1024  # 10 MB
+
 @router.post("/pdf")
 @limiter.limit("5/minute")
 async def detect_pdf(request: Request, file: UploadFile = File(...), current_user: Optional[dict] = Depends(get_current_user)):
@@ -19,7 +21,9 @@ async def detect_pdf(request: Request, file: UploadFile = File(...), current_use
     logger.info(f"Received PDF for analysis: {file.filename}")
     
     try:
-        content = await file.read()
+        content = await file.read(MAX_PDF_SIZE + 1)
+        if len(content) > MAX_PDF_SIZE:
+            raise HTTPException(status_code=413, detail="PDF file size exceeds maximum permitted limit (10 MB)")
         # Trigger background task
         task = process_pdf_task.delay(
             content, 

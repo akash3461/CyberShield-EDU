@@ -9,11 +9,16 @@ from app.models.schema import ScamReport
 from app.utils.logger import logger
 from app.utils.limiter import limiter
 
+import uuid
+from pathlib import Path
+
 router = APIRouter()
 
 # Ensure uploads directory exists
 UPLOAD_DIR = "uploads/reports"
 os.makedirs(UPLOAD_DIR, exist_ok=True)
+ALLOWED_EVIDENCE_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg"}
+MAX_EVIDENCE_SIZE = 5 * 1024 * 1024  # 5 MB limit
 
 @router.post("/reports")
 @limiter.limit("3/minute")
@@ -28,21 +33,36 @@ async def report_scam(
     logger.info(f"Received scam report for company: {company_name}")
     
     evidence_path = None
-    if evidence:
-        # Generate unique filename
+    if evidence and evidence.filename:
+        # Validate file extension
+        ext = Path(evidence.filename).suffix.lower()
+        if ext not in ALLOWED_EVIDENCE_EXTENSIONS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported evidence file format. Allowed: {', '.join(sorted(ALLOWED_EVIDENCE_EXTENSIONS))}"
+            )
+
+        # Enforce size limit by reading up to limit + 1 byte
+        content = await evidence.read(MAX_EVIDENCE_SIZE + 1)
+        if len(content) > MAX_EVIDENCE_SIZE:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Evidence file size exceeds maximum permitted limit ({MAX_EVIDENCE_SIZE // (1024*1024)} MB)"
+            )
+
+        # Generate unique, path-traversal-safe filename
+        safe_base = Path(evidence.filename).name.replace(' ', '_')
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        filename = f"{timestamp}_{evidence.filename.replace(' ', '_')}"
+        filename = f"{timestamp}_{uuid.uuid4().hex[:8]}_{safe_base}"
         filepath = os.path.join(UPLOAD_DIR, filename)
         
         try:
             with open(filepath, "wb") as buffer:
-                shutil.copyfileobj(evidence.file, buffer)
+                buffer.write(content)
             evidence_path = filepath
-            logger.info(f"Evidence uploaded to {evidence_path}")
+            logger.info(f"Evidence uploaded safely to {evidence_path}")
         except Exception as e:
             logger.error(f"File upload failed: {str(e)}")
-            # Continue without file if upload fails, or raise error? 
-            # Let's raise error for now to ensure data integrity
             raise HTTPException(status_code=500, detail="Failed to upload evidence file")
 
     try:

@@ -91,22 +91,77 @@ class URLDetectorService:
         # 4 or more dots usually indicates heavy subdomain nesting or abuse
         return len(parts) > 4
 
+    @staticmethod
+    def is_safe_url(target_url: str) -> tuple:
+        """
+        SSRF Protection: Validates that URL resolves to a public, routable IP.
+        Blocks loopback, private RFC1918, link-local, multicast, and metadata addresses.
+        """
+        import ipaddress
+        import socket
+        try:
+            parsed = urlparse(target_url)
+            if parsed.scheme not in ('http', 'https'):
+                return False, f"Unsupported scheme '{parsed.scheme}'"
+            
+            hostname = parsed.hostname
+            if not hostname:
+                return False, "Missing hostname"
+                
+            # Block loopback / metadata / local identifiers directly
+            hostname_lower = hostname.lower()
+            if hostname_lower in ("localhost", "127.0.0.1", "::1", "0.0.0.0", "169.254.169.254"):
+                return False, "Access to localhost, loopback, or cloud metadata is blocked (SSRF Protection)"
+                
+            # Resolve DNS
+            ip_str = socket.gethostbyname(hostname)
+            ip = ipaddress.ip_address(ip_str)
+            
+            if ip.is_loopback:
+                return False, "Loopback destination blocked (SSRF Protection)"
+            if ip.is_private:
+                return False, "Private network IP blocked (SSRF Protection)"
+            if ip.is_reserved or ip.is_link_local or ip.is_multicast:
+                return False, "Non-routable IP blocked (SSRF Protection)"
+                
+            return True, "Safe"
+        except socket.gaierror:
+            return False, "Domain resolution failed"
+        except Exception as e:
+            return False, f"URL validation error: {str(e)}"
+
     async def fetch_web_content(self, url: str) -> dict:
         """
-        Fetches the raw HTML content and records the redirect chain.
+        Fetches the raw HTML content and records the redirect chain with SSRF validation.
         Returns: {"text": str, "chain": List[str]}
         """
+        # SSRF Pre-flight validation
+        is_safe, reason = self.is_safe_url(url)
+        if not is_safe:
+            logger.warning(f"SSRF Protection blocked deep scan for {url}: {reason}")
+            return {"text": "", "chain": [url], "ssrf_blocked": True, "reason": reason}
+
         try:
             # We spoof a standard User-Agent so we don't get blocked
             headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0 Safari/537.36'}
-            # Note: We allow redirects but want to see where they go
             timeout = aiohttp.ClientTimeout(total=8) # 8 seconds for deep scan redirects
             
             async with aiohttp.ClientSession(timeout=timeout) as session:
                 async with session.get(url, headers=headers, allow_redirects=True) as response:
-                    # Capture history
-                    chain = [str(r.url) for r in response.history]
+                    # Validate all redirect hops against SSRF
+                    chain = []
+                    for r in response.history:
+                        chain.append(str(r.url))
+                        safe_hop, _ = self.is_safe_url(str(r.url))
+                        if not safe_hop:
+                            logger.warning(f"SSRF Protection: Blocked redirect hop {r.url}")
+                            return {"text": "", "chain": chain, "ssrf_blocked": True}
+
                     chain.append(str(response.url))
+                    safe_final, _ = self.is_safe_url(str(response.url))
+                    if not safe_final:
+                        logger.warning(f"SSRF Protection: Blocked final redirect destination {response.url}")
+                        return {"text": "", "chain": chain, "ssrf_blocked": True}
                     
                     if response.status == 200:
                         html = await response.text()

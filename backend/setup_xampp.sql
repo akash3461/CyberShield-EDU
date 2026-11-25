@@ -92,11 +92,9 @@ CREATE TABLE IF NOT EXISTS scam_reports (
 -- SEED DATA
 -- ==========================================
 
--- Default Admin (Password: admin123 - PBKDF2 Placeholder)
--- Note: Replace with actual hash from backend during live setup if needed.
--- Placeholder: pbkdf2:sha256:600000$placeholder$admin123hash
+-- Default Admin (Password: admin123 - PBKDF2 hash)
 INSERT IGNORE INTO users (id, username, email, hashed_password, role) 
-VALUES (1, 'admin', 'admin@cybershield.edu', 'pbkdf2:sha256:600000$rOljdJpP8nFp$3e6c0d6b9d6a7a5f6c7a9b8c7d6e5f4g3h2i1j0k9l8m7n6o5p4q3r2s1t0u', 'admin');
+VALUES (1, 'admin', 'admin@cybershield.edu', '$pbkdf2-sha256$29000$Y3liZXJzaGllbGRzYWx0$NeDuJBwsvO4VyVrZcK/3urVpH3p1eEQks3Wvjrcjreg', 'admin');
 
 -- Seed Awareness Content (Knowledge Modules)
 INSERT IGNORE INTO awareness_content (category, title, description, difficulty, link, examples, path_id, path_order) VALUES
