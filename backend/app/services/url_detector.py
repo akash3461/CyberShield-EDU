@@ -2,7 +2,10 @@ import re
 import math
 import aiohttp
 from urllib.parse import urlparse
-from bs4 import BeautifulSoup
+try:
+    from bs4 import BeautifulSoup
+except ImportError:
+    BeautifulSoup = None
 from app.utils.logger import logger
 from app.config import settings
 from app.services.text_detector import text_detector
@@ -165,11 +168,13 @@ class URLDetectorService:
                     
                     if response.status == 200:
                         html = await response.text()
-                        soup = BeautifulSoup(html, 'html.parser')
-                        for element in soup(["script", "style", "nav", "footer", "header"]):
-                            element.decompose()
-                        
-                        text = soup.get_text(separator=' ', strip=True)
+                        if BeautifulSoup:
+                            soup = BeautifulSoup(html, 'html.parser')
+                            for element in soup(["script", "style", "nav", "footer", "header"]):
+                                element.decompose()
+                            text = soup.get_text(separator=' ', strip=True)
+                        else:
+                            text = re.sub(r'<[^>]+>', ' ', html).strip()
                         return {"text": text, "chain": chain}
             return {"text": "", "chain": [url]}
         except Exception as e:
@@ -354,15 +359,24 @@ class URLDetectorService:
         Pillar 2: Real-time Forensic Enrichment.
         Fetches live GeoIP and ASN data for the domain.
         """
+        import os
         import socket
         import asyncio
+        if os.getenv("TESTING", "false").lower() == "true":
+            return {
+                "geo": {"country": "Unknown", "city": "N/A", "ip": "127.0.0.1", "flag": "⬛"},
+                "asn": {"asn": "AS000", "isp": "Test/Offline Environment"}
+            }
         try:
             loop = asyncio.get_event_loop()
-            ip_address = await loop.run_in_executor(None, socket.gethostbyname, domain)
+            ip_address = await asyncio.wait_for(
+                loop.run_in_executor(None, socket.gethostbyname, domain),
+                timeout=2.0
+            )
             
             api_url = f"http://ip-api.com/json/{ip_address}?fields=status,message,country,countryCode,city,as,org"
-            
-            async with aiohttp.ClientSession() as session:
+            timeout = aiohttp.ClientTimeout(total=2.0)
+            async with aiohttp.ClientSession(timeout=timeout) as session:
                 async with session.get(api_url) as response:
                     if response.status == 200:
                         data = await response.json()

@@ -2,12 +2,32 @@ from sqlalchemy import create_engine
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
 from app.config import settings
+import logging
 
-connect_args = {"check_same_thread": False} if settings.DATABASE_URL.startswith("sqlite") else {}
-engine = create_engine(settings.DATABASE_URL, connect_args=connect_args)
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+logger = logging.getLogger("CyberShield")
 
 Base = declarative_base()
+
+def _init_engine_and_session():
+    db_url = settings.DATABASE_URL
+    if db_url.startswith("sqlite"):
+        eng = create_engine(db_url, connect_args={"check_same_thread": False})
+        return eng, sessionmaker(autocommit=False, autoflush=False, bind=eng)
+    
+    # Try connecting with short timeout to detect offline MySQL immediately
+    try:
+        connect_args = {"connect_timeout": 2} if "mysql" in db_url else {}
+        eng = create_engine(db_url, connect_args=connect_args)
+        with eng.connect() as conn:
+            pass
+        return eng, sessionmaker(autocommit=False, autoflush=False, bind=eng)
+    except Exception as e:
+        logger.warning(f"Primary database ({db_url}) unreachable: {e}. Falling back to SQLite.")
+        fallback_url = "sqlite:///./cybershield_fallback.db"
+        eng = create_engine(fallback_url, connect_args={"check_same_thread": False})
+        return eng, sessionmaker(autocommit=False, autoflush=False, bind=eng)
+
+engine, SessionLocal = _init_engine_and_session()
 
 def get_db():
     db = SessionLocal()

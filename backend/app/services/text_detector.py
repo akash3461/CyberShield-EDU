@@ -7,7 +7,10 @@ from app.utils.text_cleaner import clean_text, extract_metadata
 from app.config import settings
 from app.services.trust_service import trust_service
 from app.services.pattern_service import pattern_service
-import torch
+try:
+    import torch
+except ImportError:
+    torch = None
 import os
 import re
 
@@ -29,7 +32,7 @@ class TextDetectorService:
             if has_weights:
                 try:
                     logger.info(f"Loading scam_detector_v1 from {local_model_path}")
-                    device = 0 if torch.cuda.is_available() else -1
+                    device = 0 if (torch and hasattr(torch, "cuda") and torch.cuda.is_available()) else -1
                     self._classifier = pipeline(
                         "text-classification", 
                         model=local_model_path,
@@ -43,7 +46,7 @@ class TextDetectorService:
             elif os.getenv("ENABLE_REMOTE_HF_MODEL", "false").lower() == "true":
                 try:
                     logger.info("Initializing fallback: Multilingual DistilBERT...")
-                    device = 0 if torch.cuda.is_available() else -1
+                    device = 0 if (torch and hasattr(torch, "cuda") and torch.cuda.is_available()) else -1
                     self._classifier = pipeline(
                         "text-classification", 
                         model="distilbert-base-multilingual-cased",
@@ -65,8 +68,6 @@ class TextDetectorService:
     async def analyze(self, raw_text: str):
         cleaned = clean_text(raw_text)
         metadata = extract_metadata(raw_text)
-        
-        # Prevent massive payloads from destroying RAM before it even hits the tokenizer
         safe_text = cleaned[:3000]
         
         # 1. AI Analysis with robust fallback
@@ -103,11 +104,11 @@ class TextDetectorService:
         is_suspicious = False
         
         # AI Sentiment Analysis Breakdown
-        if ai_result['score'] > 0.6: 
+        if ai_score > 0.6: 
             is_suspicious = True
             sentiment_type = "Urgency/Pressure" if any(u in cleaned.lower() for u in ["urgent", "now", "immediately", "limited", "soon"]) else "Unexpected Reward" if any(r in cleaned.lower() for r in ["win", "award", "prize", "cash", "bonus"]) else "Suspicious"
-            reasoning.append(f"AI Model detected {sentiment_type} sentiment (Confidence: {ai_result['score']:.2f})")
-            score_details["ai_analysis"] = round(ai_result['score'] * 40, 1)
+            reasoning.append(f"AI Model detected {sentiment_type} sentiment (Confidence: {ai_score:.2f})")
+            score_details["ai_analysis"] = round(ai_score * 40, 1)
 
         # Heuristic Pattern Analysis Breakdown
         if pattern_matches:
