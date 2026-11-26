@@ -142,6 +142,9 @@ logs/*
 data/*.db
 data/*.sqlite
 data/*.sqlite3
+*.db
+*.sqlite
+*.sqlite3
 extension/dist/
 node_modules/
 *.log

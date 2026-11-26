@@ -1,18 +1,10 @@
-try:
-    from transformers import pipeline
-except ImportError:
-    pipeline = None
+import os
+import re
 from app.utils.logger import logger
 from app.utils.text_cleaner import clean_text, extract_metadata
 from app.config import settings
 from app.services.trust_service import trust_service
 from app.services.pattern_service import pattern_service
-try:
-    import torch
-except ImportError:
-    torch = None
-import os
-import re
 
 
 class TextDetectorService:
@@ -22,7 +14,7 @@ class TextDetectorService:
 
     def load_model(self):
         """Explicitly load the model during startup to avoid first-run latency."""
-        if self._classifier is None and pipeline is not None:
+        if self._classifier is None:
             local_model_path = os.path.join(os.path.dirname(__file__), "..", "ai_models", "scam_detector_v1")
             has_weights = os.path.isdir(local_model_path) and any(
                 os.path.isfile(os.path.join(local_model_path, f))
@@ -31,6 +23,8 @@ class TextDetectorService:
             
             if has_weights:
                 try:
+                    from transformers import pipeline
+                    import torch
                     logger.info(f"Loading scam_detector_v1 from {local_model_path}")
                     device = 0 if (torch and hasattr(torch, "cuda") and torch.cuda.is_available()) else -1
                     self._classifier = pipeline(
@@ -45,6 +39,8 @@ class TextDetectorService:
                     self._classifier = None
             elif os.getenv("ENABLE_REMOTE_HF_MODEL", "false").lower() == "true":
                 try:
+                    from transformers import pipeline
+                    import torch
                     logger.info("Initializing fallback: Multilingual DistilBERT...")
                     device = 0 if (torch and hasattr(torch, "cuda") and torch.cuda.is_available()) else -1
                     self._classifier = pipeline(

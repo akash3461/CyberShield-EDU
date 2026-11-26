@@ -1,3 +1,4 @@
+import os
 import re
 import math
 import aiohttp
@@ -181,8 +182,10 @@ class URLDetectorService:
             logger.warning(f"Failed to deep scan URL {url}: {e}")
             return {"text": "", "chain": [url]}
 
-    async def analyze(self, url: str):
+    async def analyze(self, url: str, deep_scan: bool = True):
         logger.info(f"Analyzing URL: {url}")
+        is_testing = os.getenv("TESTING", "false").lower() == "true"
+        allow_network = deep_scan and not is_testing
         
         try:
             if not url.startswith(('http://', 'https://')):
@@ -258,13 +261,14 @@ class URLDetectorService:
             score_details["subdomains"] = 30.0
 
         # --- EXTERNAL INTEL SCAN ---
-        intel_result = await external_intel.check_url_reputation(url)
-        if intel_result and intel_result["malicious"]:
-            risk_score += 0.6
-            reasoning.append(f"External Threat Intel (URLScan): URL flagged as malicious (Score: {intel_result['score']})")
-            score_details["external_intel"] = 60.0
-        elif intel_result:
-            reasoning.append("External Threat Intel: No immediate threats found in global databases")
+        if allow_network:
+            intel_result = await external_intel.check_url_reputation(url)
+            if intel_result and intel_result["malicious"]:
+                risk_score += 0.6
+                reasoning.append(f"External Threat Intel (URLScan): URL flagged as malicious (Score: {intel_result['score']})")
+                score_details["external_intel"] = 60.0
+            elif intel_result:
+                reasoning.append("External Threat Intel: No immediate threats found in global databases")
 
         # --- DEEP SCAN AI & REDIRECT INTEGRATION ---
         redirect_chain = [url]
@@ -273,7 +277,7 @@ class URLDetectorService:
         ai_confidence = 0.0
         
         is_trusted = any(domain.endswith(trust) for trust in self.trusted_domains)
-        if not is_trusted and risk_score < 0.8:
+        if allow_network and not is_trusted and risk_score < 0.8:
             logger.info("Initializing Deep Scan with Redirect Tracking...")
             scan_data = await self.fetch_web_content(url)
             deep_scan_text = scan_data["text"]
