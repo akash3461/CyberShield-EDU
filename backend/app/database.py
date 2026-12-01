@@ -1,6 +1,7 @@
 from sqlalchemy import create_engine
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 from app.config import settings
 import logging
 
@@ -11,7 +12,10 @@ Base = declarative_base()
 def _init_engine_and_session():
     db_url = settings.DATABASE_URL
     if db_url.startswith("sqlite"):
-        eng = create_engine(db_url, connect_args={"check_same_thread": False})
+        kwargs = {"connect_args": {"check_same_thread": False}}
+        if ":memory:" in db_url:
+            kwargs["poolclass"] = StaticPool
+        eng = create_engine(db_url, **kwargs)
         return eng, sessionmaker(autocommit=False, autoflush=False, bind=eng)
     
     # Try connecting with short timeout to detect offline MySQL immediately
