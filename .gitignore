@@ -150,5 +150,6 @@ node_modules/
 *.log
 .DS_Store
 Thumbs.db
-results/
+results/*
+!results/evaluation_metrics.json
 .pytest_cache/
