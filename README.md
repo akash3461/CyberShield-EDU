@@ -185,8 +185,7 @@ CyberShield-EDU/
 ├── tests/                                # Automated pytest suites
 ├── Dockerfile                            # Backend + Tesseract container image
 ├── docker-compose.yml                    # Full stack: MySQL, Redis, API, Celery worker
-├── .env.example                          # Environment variable template
-└── INTERVIEW_PREP.md                     # Technical walkthrough & Q&A preparation pack
+└── .env.example                          # Environment variable template
 ```
 
 ---
@@ -213,7 +212,6 @@ CyberShield-EDU/
 
 | Document | Description |
 |---|---|
-| [Interview Prep Pack](./INTERVIEW_PREP.md) | Pitches, 20-min code walkthrough, whiteboard diagram, Q&A, numbers & limits |
 | [Setup Guide](./docs/setup_guide.md) | Installation, environment variables, and troubleshooting |
 | [Architecture](./docs/architecture.md) | System design, data flow, and deployment topology |
 | [API Documentation](./docs/api_documentation.md) | REST API reference |

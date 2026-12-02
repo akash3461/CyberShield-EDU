@@ -153,3 +153,4 @@ Thumbs.db
 results/*
 !results/evaluation_metrics.json
 .pytest_cache/
+INTERVIEW_PREP.md
