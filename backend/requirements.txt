@@ -1,30 +1,48 @@
-fastapi
-uvicorn
-python-multipart
-pydantic
-scikit-learn
-pandas
-numpy
-transformers
-torch
-pdfplumber
-pytesseract
-pillow
-python-dotenv
-aiohttp
-beautifulsoup4
-opencv-python
-python-Levenshtein
-sqlalchemy
-pymysql
-celery
-redis
-slowapi
-python-jose[cryptography]
-passlib[bcrypt]
-mysql-connector-python
-pytest
-pytest-asyncio
-alembic
-datasets
-accelerate
+# Core Backend Framework
+fastapi>=0.109.0,<0.120.0
+uvicorn[standard]>=0.27.0,<0.35.0
+python-multipart>=0.0.9,<0.0.25
+pydantic>=2.5.0,<3.0.0
+python-dotenv>=1.0.0,<1.1.0
+
+# Database & Migrations
+sqlalchemy>=2.0.0,<2.1.0
+alembic>=1.13.0,<2.0.0
+pymysql>=1.1.0,<1.2.0
+mysql-connector-python>=8.2.0,<9.2.0
+
+# Asynchronous Background Processing
+celery>=5.3.0,<6.0.0
+redis>=5.0.0,<6.0.0
+
+# Authentication & Rate Limiting
+python-jose[cryptography]>=3.3.0,<4.0.0
+passlib[bcrypt]>=1.7.4,<2.0.0
+bcrypt>=4.0.0,<4.3.0
+slowapi>=0.1.9,<0.2.0
+
+# Network, Web Scraping & External Threat APIs
+aiohttp>=3.9.0,<4.0.0
+beautifulsoup4>=4.12.0,<5.0.0
+httpx>=0.26.0,<0.29.0
+python-Levenshtein>=0.23.0,<0.27.0
+
+# Data Science & Machine Learning
+# Pin numpy < 2.0 to prevent C-API breaking changes with torch and scikit-learn
+numpy>=1.24.0,<2.0.0
+pandas>=2.0.0,<3.0.0
+scikit-learn>=1.3.0,<1.7.0
+torch>=2.1.0,<2.7.0
+transformers>=4.36.0,<4.50.0
+datasets>=2.16.0,<3.3.0
+accelerate>=0.26.0,<1.4.0
+
+# Multimodal Forensics (OCR, Computer Vision, PDF)
+pillow>=10.0.0,<12.0.0
+opencv-python>=4.8.0,<5.0.0
+pdfplumber>=0.10.0,<0.12.0
+pytesseract>=0.3.10,<0.4.0
+
+# Testing & Quality Assurance
+pytest>=8.0.0,<9.2.0
+pytest-asyncio>=0.23.0,<0.26.0

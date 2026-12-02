@@ -1,8 +1,12 @@
+import os
 import re
 import math
 import aiohttp
 from urllib.parse import urlparse
-from bs4 import BeautifulSoup
+try:
+    from bs4 import BeautifulSoup
+except ImportError:
+    BeautifulSoup = None
 from app.utils.logger import logger
 from app.config import settings
 from app.services.text_detector import text_detector
@@ -91,38 +95,97 @@ class URLDetectorService:
         # 4 or more dots usually indicates heavy subdomain nesting or abuse
         return len(parts) > 4
 
+    @staticmethod
+    def is_safe_url(target_url: str) -> tuple:
+        """
+        SSRF Protection: Validates that URL resolves to a public, routable IP.
+        Blocks loopback, private RFC1918, link-local, multicast, and metadata addresses.
+        """
+        import ipaddress
+        import socket
+        try:
+            parsed = urlparse(target_url)
+            if parsed.scheme not in ('http', 'https'):
+                return False, f"Unsupported scheme '{parsed.scheme}'"
+            
+            hostname = parsed.hostname
+            if not hostname:
+                return False, "Missing hostname"
+                
+            # Block loopback / metadata / local identifiers directly
+            hostname_lower = hostname.lower()
+            if hostname_lower in ("localhost", "127.0.0.1", "::1", "0.0.0.0", "169.254.169.254"):
+                return False, "Access to localhost, loopback, or cloud metadata is blocked (SSRF Protection)"
+                
+            # Resolve DNS
+            ip_str = socket.gethostbyname(hostname)
+            ip = ipaddress.ip_address(ip_str)
+            
+            if ip.is_loopback:
+                return False, "Loopback destination blocked (SSRF Protection)"
+            if ip.is_private:
+                return False, "Private network IP blocked (SSRF Protection)"
+            if ip.is_reserved or ip.is_link_local or ip.is_multicast:
+                return False, "Non-routable IP blocked (SSRF Protection)"
+                
+            return True, "Safe"
+        except socket.gaierror:
+            return False, "Domain resolution failed"
+        except Exception as e:
+            return False, f"URL validation error: {str(e)}"
+
     async def fetch_web_content(self, url: str) -> dict:
         """
-        Fetches the raw HTML content and records the redirect chain.
+        Fetches the raw HTML content and records the redirect chain with SSRF validation.
         Returns: {"text": str, "chain": List[str]}
         """
+        # SSRF Pre-flight validation
+        is_safe, reason = self.is_safe_url(url)
+        if not is_safe:
+            logger.warning(f"SSRF Protection blocked deep scan for {url}: {reason}")
+            return {"text": "", "chain": [url], "ssrf_blocked": True, "reason": reason}
+
         try:
             # We spoof a standard User-Agent so we don't get blocked
             headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0 Safari/537.36'}
-            # Note: We allow redirects but want to see where they go
             timeout = aiohttp.ClientTimeout(total=8) # 8 seconds for deep scan redirects
             
             async with aiohttp.ClientSession(timeout=timeout) as session:
                 async with session.get(url, headers=headers, allow_redirects=True) as response:
-                    # Capture history
-                    chain = [str(r.url) for r in response.history]
+                    # Validate all redirect hops against SSRF
+                    chain = []
+                    for r in response.history:
+                        chain.append(str(r.url))
+                        safe_hop, _ = self.is_safe_url(str(r.url))
+                        if not safe_hop:
+                            logger.warning(f"SSRF Protection: Blocked redirect hop {r.url}")
+                            return {"text": "", "chain": chain, "ssrf_blocked": True}
+
                     chain.append(str(response.url))
+                    safe_final, _ = self.is_safe_url(str(response.url))
+                    if not safe_final:
+                        logger.warning(f"SSRF Protection: Blocked final redirect destination {response.url}")
+                        return {"text": "", "chain": chain, "ssrf_blocked": True}
                     
                     if response.status == 200:
                         html = await response.text()
-                        soup = BeautifulSoup(html, 'html.parser')
-                        for element in soup(["script", "style", "nav", "footer", "header"]):
-                            element.decompose()
-                        
-                        text = soup.get_text(separator=' ', strip=True)
+                        if BeautifulSoup:
+                            soup = BeautifulSoup(html, 'html.parser')
+                            for element in soup(["script", "style", "nav", "footer", "header"]):
+                                element.decompose()
+                            text = soup.get_text(separator=' ', strip=True)
+                        else:
+                            text = re.sub(r'<[^>]+>', ' ', html).strip()
                         return {"text": text, "chain": chain}
             return {"text": "", "chain": [url]}
         except Exception as e:
             logger.warning(f"Failed to deep scan URL {url}: {e}")
             return {"text": "", "chain": [url]}
 
-    async def analyze(self, url: str):
+    async def analyze(self, url: str, deep_scan: bool = True):
         logger.info(f"Analyzing URL: {url}")
+        is_testing = os.getenv("TESTING", "false").lower() == "true"
+        allow_network = deep_scan and not is_testing
         
         try:
             if not url.startswith(('http://', 'https://')):
@@ -198,13 +261,14 @@ class URLDetectorService:
             score_details["subdomains"] = 30.0
 
         # --- EXTERNAL INTEL SCAN ---
-        intel_result = await external_intel.check_url_reputation(url)
-        if intel_result and intel_result["malicious"]:
-            risk_score += 0.6
-            reasoning.append(f"External Threat Intel (URLScan): URL flagged as malicious (Score: {intel_result['score']})")
-            score_details["external_intel"] = 60.0
-        elif intel_result:
-            reasoning.append("External Threat Intel: No immediate threats found in global databases")
+        if allow_network:
+            intel_result = await external_intel.check_url_reputation(url)
+            if intel_result and intel_result["malicious"]:
+                risk_score += 0.6
+                reasoning.append(f"External Threat Intel (URLScan): URL flagged as malicious (Score: {intel_result['score']})")
+                score_details["external_intel"] = 60.0
+            elif intel_result:
+                reasoning.append("External Threat Intel: No immediate threats found in global databases")
 
         # --- DEEP SCAN AI & REDIRECT INTEGRATION ---
         redirect_chain = [url]
@@ -213,7 +277,7 @@ class URLDetectorService:
         ai_confidence = 0.0
         
         is_trusted = any(domain.endswith(trust) for trust in self.trusted_domains)
-        if not is_trusted and risk_score < 0.8:
+        if allow_network and not is_trusted and risk_score < 0.8:
             logger.info("Initializing Deep Scan with Redirect Tracking...")
             scan_data = await self.fetch_web_content(url)
             deep_scan_text = scan_data["text"]
@@ -299,15 +363,24 @@ class URLDetectorService:
         Pillar 2: Real-time Forensic Enrichment.
         Fetches live GeoIP and ASN data for the domain.
         """
+        import os
         import socket
         import asyncio
+        if os.getenv("TESTING", "false").lower() == "true":
+            return {
+                "geo": {"country": "Unknown", "city": "N/A", "ip": "127.0.0.1", "flag": "⬛"},
+                "asn": {"asn": "AS000", "isp": "Test/Offline Environment"}
+            }
         try:
             loop = asyncio.get_event_loop()
-            ip_address = await loop.run_in_executor(None, socket.gethostbyname, domain)
+            ip_address = await asyncio.wait_for(
+                loop.run_in_executor(None, socket.gethostbyname, domain),
+                timeout=2.0
+            )
             
             api_url = f"http://ip-api.com/json/{ip_address}?fields=status,message,country,countryCode,city,as,org"
-            
-            async with aiohttp.ClientSession() as session:
+            timeout = aiohttp.ClientTimeout(total=2.0)
+            async with aiohttp.ClientSession(timeout=timeout) as session:
                 async with session.get(api_url) as response:
                     if response.status == 200:
                         data = await response.json()

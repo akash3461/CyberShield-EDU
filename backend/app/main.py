@@ -75,7 +75,10 @@ from sqlalchemy.orm import Session
 from fastapi import Depends
 
 # Create tables on startup
-Base.metadata.create_all(bind=engine)
+try:
+    Base.metadata.create_all(bind=engine)
+except Exception as e:
+    logger.warning(f"Could not initialize database on startup ({e}). Ensure database server is running.")
 
 @app.get("/", tags=["Health"])
 async def root():

@@ -7,6 +7,8 @@ from app.utils.limiter import limiter
 
 router = APIRouter()
 
+MAX_IMAGE_SIZE = 10 * 1024 * 1024  # 10 MB
+
 @router.post("/image")
 @limiter.limit("5/minute")
 async def detect_image(request: Request, file: UploadFile = File(...), current_user: Optional[dict] = Depends(get_current_user)):
@@ -20,7 +22,9 @@ async def detect_image(request: Request, file: UploadFile = File(...), current_u
     logger.info(f"Received image for OCR analysis: {file.filename}")
     
     try:
-        content = await file.read()
+        content = await file.read(MAX_IMAGE_SIZE + 1)
+        if len(content) > MAX_IMAGE_SIZE:
+            raise HTTPException(status_code=413, detail="Image file size exceeds maximum permitted limit (10 MB)")
         # Perform deep forensic & OCR analysis
         result = await image_detector.analyze(content, filename=file.filename)
         return result

@@ -57,7 +57,12 @@ class PatternService:
             self.is_loaded = True
             logger.info(f"Pattern Engine: Loaded {len(all_patterns) + len(legacy)} total rules into memory.")
         except Exception as e:
-            logger.error(f"Pattern Engine Load Failure: {e}")
+            logger.warning(f"Pattern Engine Load Failure: {e}. Falling back to settings config.")
+            for kw in settings.SCAM_KEYWORDS:
+                self.patterns["keyword"].append({"value": kw, "risk": 0.1, "desc": "Initial Config Keyword"})
+            for tld in settings.HIGH_RISK_TLDS:
+                self.patterns["tld"].append({"value": tld, "risk": 0.3, "desc": "Initial Config TLD"})
+            self.is_loaded = True
         finally:
             if db_created:
                 db.close()

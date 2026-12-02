@@ -134,18 +134,23 @@ env/
 .env/
 
 # Custom for CyberShield-EDU
-**/*.safetensors
-**/*.bin
-**/*.h5
-**/*.pt
-**/*.pth
-**/*.onnx
-**/results/
-**/__pycache__/
-venv/
-.env
-uploads/
-logs/
+uploads/*
+!uploads/.gitkeep
+!uploads/reports/.gitkeep
+logs/*
+!logs/.gitkeep
 data/*.db
+data/*.sqlite
+data/*.sqlite3
+*.db
+*.sqlite
+*.sqlite3
 extension/dist/
 node_modules/
+*.log
+.DS_Store
+Thumbs.db
+results/*
+!results/evaluation_metrics.json
+.pytest_cache/
+INTERVIEW_PREP.md
